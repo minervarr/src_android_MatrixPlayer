@@ -3,14 +3,15 @@ project(matrix_player_android)
 
 # ---- Shared first-party libraries: ONE checkout of each, as SIBLING repositories of src_MatrixPlayer.
 # Override any of them with -DVK_CANVAS_DIR=... -DFONT_ENGINE_DIR=...
-get_filename_component(MINERVARR_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+get_filename_component(MINERVARR_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(VK_CANVAS_DIR   "${MINERVARR_ROOT}/src_VkCanvasLbLaw"    CACHE PATH "src_VkCanvasLbLaw checkout (shared)")
 set(FONT_ENGINE_DIR "${MINERVARR_ROOT}/src_VulkanFontEngine" CACHE PATH "src_VulkanFontEngine checkout (shared)")
 
-# Reached via app/build.gradle's externalNativeBuild.cmake.path. REPO_ROOT is
-# two levels up from this file (android/ is a sibling of core/, gui/,
-# framework/ at the repo root).
-set(REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
+# Reached via app/build.gradle's externalNativeBuild.cmake.path. REPO_ROOT is the essential repository
+# (src_MatrixPlayer), the submodule of this repository: this repository holds only what is Android's
+# (Gradle project, Java, the native glue in native/), the shared code is in the submodule.
+set(REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/src_MatrixPlayer)
+set(MATRIX_SRC_ROOT ${REPO_ROOT})
 
 set(NATIVE_APP_GLUE ${ANDROID_NDK}/sources/android/native_app_glue)
 
@@ -25,7 +26,7 @@ matrix_prepare_soxr_source("${REPO_ROOT}" SOXR_SOURCE_DIR)
 # language boundary to cross). AUDIO_ENGINE_BUILD_TOOLS is desktop-only
 # (gated behind the UNIX-and-not-Android block in its own CMakeLists.txt), so
 # nothing extra builds here.
-add_subdirectory(${REPO_ROOT}/framework/audio_engine ${CMAKE_BINARY_DIR}/audio_engine)
+add_subdirectory(${REPO_ROOT}/framework/AudioEngine ${CMAKE_BINARY_DIR}/audio_engine)
 
 # archive_engine: arc_fs, the storage vocabulary matrix_core's scan is written
 # against (core/src/library.cpp includes arc/fs/walk.hh). Same three FORCE'd
@@ -37,7 +38,7 @@ set(ARC_BUILD_ARCHIVE OFF CACHE BOOL "" FORCE)
 set(ARC_BUILD_NET     OFF CACHE BOOL "" FORCE)
 set(ARC_BUILD_TAG     OFF CACHE BOOL "" FORCE)
 set(ARC_BUILD_FS      ON  CACHE BOOL "" FORCE)
-add_subdirectory(${REPO_ROOT}/framework/archive_engine/core
+add_subdirectory(${REPO_ROOT}/framework/ArchiveEngine
                  ${CMAKE_BINARY_DIR}/archive_engine)
 
 # sqlite3 (vendored amalgamation, third_party/) — matrix_core links this by
@@ -55,7 +56,7 @@ target_compile_options(sqlite3 PRIVATE -w)
 # $<IF:$<PLATFORM_ID:Windows>,...> FolderWatcher selection already falls
 # through to src/os/linux_folder_watch.cpp — confirmed safe (inotify/eventfd/
 # poll, no Linux-desktop-specific assumptions) in the design doc's review.
-add_subdirectory(${REPO_ROOT}/core ${CMAKE_BINARY_DIR}/matrix_core)
+include(${REPO_ROOT}/cmake/MatrixCore.cmake)   # defines matrix_core, same file as the desktop build
 
 # ---------- libjpeg-turbo, cross-compiled for the NDK ----------
 #
@@ -130,7 +131,7 @@ add_dependencies(turbojpeg-static libjpeg_turbo_ext)
 # already has an if(ANDROID) branch linking vulkan/android/log directly (NDK
 # provides libvulkan), so PUBLIC linking the target alone is enough.
 # The font engine is its own submodule; vk_canvas reads it through FONT_ENGINE_DIR.
-add_subdirectory(${VK_CANVAS_DIR}/core ${CMAKE_BINARY_DIR}/vk_canvas_core)
+add_subdirectory(${VK_CANVAS_DIR} ${CMAKE_BINARY_DIR}/vk_canvas_core)
 
 # Shaders: compiled via the DESKTOP root CMakeLists.txt's list (includes
 # text_vert/text_frag/glyph_area/glyph_resolve), not vk_canvas's own Android
@@ -192,11 +193,12 @@ vce_compile_slang(compile_vk_canvas_shaders
 # only ever built for Linux failed with "not found" and told the developer to
 # do something they had already done. The output is identical everywhere — it
 # is derived from the shipped font outlines, not from the toolchain.
+set(MATRIX_LINUX_REPO ${CMAKE_CURRENT_SOURCE_DIR}/../src_linux_MatrixPlayer CACHE PATH
+    "src_linux_MatrixPlayer checkout whose build tree holds ui_min_text_size.gen.h")
 set(UI_MIN_TEXT_SIZE_CANDIDATES
-    ${REPO_ROOT}/build/linux/generated/ui_min_text_size.gen.h
-    ${REPO_ROOT}/build/linux_debug/generated/ui_min_text_size.gen.h
-    ${REPO_ROOT}/build/windows/generated/ui_min_text_size.gen.h
-    ${REPO_ROOT}/build/windows_debug/generated/ui_min_text_size.gen.h)
+    ${MATRIX_LINUX_REPO}/build/linux/generated/ui_min_text_size.gen.h
+    ${MATRIX_LINUX_REPO}/build/linux_debug/generated/ui_min_text_size.gen.h
+    ${REPO_ROOT}/build/linux/generated/ui_min_text_size.gen.h)
 set(UI_MIN_TEXT_SIZE_SRC "")
 foreach(candidate ${UI_MIN_TEXT_SIZE_CANDIDATES})
     if(EXISTS ${candidate})
@@ -207,9 +209,8 @@ endforeach()
 if(NOT UI_MIN_TEXT_SIZE_SRC)
     message(FATAL_ERROR
         "ui_min_text_size.gen.h not found in any desktop build tree "
-        "(looked in build/{linux,linux_debug,windows,windows_debug}/generated/). "
-        "Run a desktop build first (scripts/linux/build.sh --debug or "
-        "scripts/windows/build.ps1 -Release) to generate it — see "
+        "(looked in the build trees of src_linux_MatrixPlayer). "
+        "Run a desktop build first (src_linux_MatrixPlayer/scripts/build.sh) to generate it — see "
         "docs/superpowers/specs/2026-08-08-android-native-port-design.md's "
         "'Three findings' section.")
 endif()
@@ -225,7 +226,7 @@ configure_file(${UI_MIN_TEXT_SIZE_SRC} ${UI_MIN_TEXT_SIZE_DIR}/ui_min_text_size.
 # needs). input_handler.hh/.cc is reference-only (its TextBuffer/UndoRedo-
 # coupled class isn't reusable) — AndroidHost hand-writes touch dispatch
 # using the same AMotionEvent_* primitives instead.
-set(VK_CANVAS_ANDROID_PLATFORM ${VK_CANVAS_DIR}/platform/android)
+set(VK_CANVAS_ANDROID_PLATFORM ${CMAKE_CURRENT_SOURCE_DIR}/native/glue)   # the Android glue of the canvas recipe
 
 # soxr: the resampler player_view.cc uses for the Reference EQ path. The
 # patched copy was prepared at the top of this file (matrix_core advertises its
@@ -249,6 +250,7 @@ add_subdirectory(${SOXR_SOURCE_DIR} ${CMAKE_BINARY_DIR}/soxr)
 set(APP_SHELL_APP_NAME "matrix_player" CACHE STRING "" FORCE)
 set(APP_SHELL_NATIVE_APP_GLUE_DIR ${NATIVE_APP_GLUE} CACHE PATH "" FORCE)
 add_subdirectory(${VK_CANVAS_DIR}/app_shell ${CMAKE_BINARY_DIR}/app_shell)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/native/app_shell ${CMAKE_BINARY_DIR}/app_shell_android)   # the Android Host (glue)
 
 # gui/src: the WHOLE app, not a selection of portable pieces. player_view.cc
 # includes no OS header — its only platform coupling is the Host interface
@@ -298,17 +300,17 @@ add_library(matrix_player_android SHARED
     ${MATRIX_GUI_SRC}/theme_catalog.cc
     ${MATRIX_GUI_SRC}/ui_icons.cc
     ${MATRIX_GUI_SRC}/ui_icons_draw.cc
-    ${MATRIX_GUI_SRC}/os/aaudio_output.cc
-    ${MATRIX_GUI_SRC}/os/aoas_output.cc
-    ${MATRIX_GUI_SRC}/os/media_session_android.cc
+    ${CMAKE_CURRENT_SOURCE_DIR}/native/os/aaudio_output.cc
+    ${CMAKE_CURRENT_SOURCE_DIR}/native/os/aoas_output.cc
+    ${CMAKE_CURRENT_SOURCE_DIR}/native/os/media_session_android.cc
     ${MATRIX_GUI_SRC}/bt_codec.cc
-    ${MATRIX_GUI_SRC}/os/bt_codec_android.cc
+    ${CMAKE_CURRENT_SOURCE_DIR}/native/os/bt_codec_android.cc
     # archive_engine's Android half: the MediaStore-backed arc::fs::MediaIndex.
     # It lives in platform/, not core/, because core/ does no JNI — see the rule
     # at the top of framework/archive_engine/core/CMakeLists.txt. Compiled INTO
     # this .so rather than arriving as an AAR, the same way every other
     # first-party source here does.
-    ${REPO_ROOT}/framework/archive_engine/platform/android/media_index_jni.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/native/archive_engine/media_index_jni.cpp
     ${NATIVE_APP_GLUE}/android_native_app_glue.c)
 
 target_compile_definitions(matrix_player_android PRIVATE MATRIX_HAVE_AAUDIO MATRIX_HAVE_AOAS)
@@ -318,7 +320,9 @@ target_include_directories(matrix_player_android PRIVATE
     ${VK_CANVAS_ANDROID_PLATFORM}
     ${MATRIX_GUI_SRC}
     ${REPO_ROOT}/third_party
-    ${REPO_ROOT}/framework/archive_engine/platform/android
+    ${CMAKE_CURRENT_SOURCE_DIR}/native/archive_engine
+    ${CMAKE_CURRENT_SOURCE_DIR}/native
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party
     ${UI_MIN_TEXT_SIZE_DIR})
 
 target_link_libraries(matrix_player_android

@@ -67,7 +67,7 @@ android {
             // A source directory rather than an AAR because that is how every
             // other first-party dependency arrives here: as sources, built into
             // this app, with no publishing step in between.
-            java.srcDirs += '../../framework/archive_engine/platform/android/src/main/java'
+            java.srcDirs += '../native/archive_engine/java'
             // ...but only the storage half. ArchiveEngine.java is the AAR's
             // libarchive wrapper, and its static block does
             // System.loadLibrary("archive_engine") — a library this APK does
@@ -89,7 +89,7 @@ android {
             // between. The native half (os/activity_bridge.cc) is already
             // linked via app_shell_android — only the Java half was missing,
             // which is why showKeyboard() was a silent no-op.
-            java.srcDirs += '../../../src_VkCanvasLbLaw/app_shell/platform/android/java'
+            java.srcDirs += '../native/app_shell/java'
         }
     }
 
