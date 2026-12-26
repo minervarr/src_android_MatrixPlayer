@@ -1,17 +1,15 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(matrix_player_android)
 
-# ---- Shared first-party libraries: ONE checkout of each, as SIBLING repositories of src_MatrixPlayer.
-# Override any of them with -DVK_CANVAS_DIR=... -DFONT_ENGINE_DIR=...
-get_filename_component(MINERVARR_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
-set(VK_CANVAS_DIR   "${MINERVARR_ROOT}/src_VkCanvasLbLaw"    CACHE PATH "src_VkCanvasLbLaw checkout (shared)")
-set(FONT_ENGINE_DIR "${MINERVARR_ROOT}/src_VulkanFontEngine" CACHE PATH "src_VulkanFontEngine checkout (shared)")
-
+# The canvas and the font engine are bundled by src_MatrixPlayer (third_party/src_VkCanvasLbLaw, which nests
+# src_VulkanFontEngine): one copy of each. Override with -DVK_CANVAS_DIR=... -DFONT_ENGINE_DIR=...
 # Reached via app/build.gradle's externalNativeBuild.cmake.path. REPO_ROOT is the essential repository
 # (src_MatrixPlayer), the submodule of this repository: this repository holds only what is Android's
 # (Gradle project, Java, the native glue in native/), the shared code is in the submodule.
 set(REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/src_MatrixPlayer)
 set(MATRIX_SRC_ROOT ${REPO_ROOT})
+set(VK_CANVAS_DIR   "${REPO_ROOT}/third_party/src_VkCanvasLbLaw" CACHE PATH "src_VkCanvasLbLaw (bundled by src_MatrixPlayer)")
+set(FONT_ENGINE_DIR "${VK_CANVAS_DIR}/src_VulkanFontEngine"      CACHE PATH "src_VulkanFontEngine (nested in the canvas)")
 
 set(NATIVE_APP_GLUE ${ANDROID_NDK}/sources/android/native_app_glue)
 
@@ -26,7 +24,7 @@ matrix_prepare_soxr_source("${REPO_ROOT}" SOXR_SOURCE_DIR)
 # language boundary to cross). AUDIO_ENGINE_BUILD_TOOLS is desktop-only
 # (gated behind the UNIX-and-not-Android block in its own CMakeLists.txt), so
 # nothing extra builds here.
-add_subdirectory(${REPO_ROOT}/framework/AudioEngine ${CMAKE_BINARY_DIR}/audio_engine)
+add_subdirectory(${REPO_ROOT}/framework/src_AudioEngine ${CMAKE_BINARY_DIR}/audio_engine)
 
 # archive_engine: arc_fs, the storage vocabulary matrix_core's scan is written
 # against (core/src/library.cpp includes arc/fs/walk.hh). Same three FORCE'd
@@ -38,7 +36,7 @@ set(ARC_BUILD_ARCHIVE OFF CACHE BOOL "" FORCE)
 set(ARC_BUILD_NET     OFF CACHE BOOL "" FORCE)
 set(ARC_BUILD_TAG     OFF CACHE BOOL "" FORCE)
 set(ARC_BUILD_FS      ON  CACHE BOOL "" FORCE)
-add_subdirectory(${REPO_ROOT}/framework/ArchiveEngine
+add_subdirectory(${REPO_ROOT}/framework/src_ArchiveEngine
                  ${CMAKE_BINARY_DIR}/archive_engine)
 
 # sqlite3 (vendored amalgamation, third_party/) — matrix_core links this by
@@ -188,17 +186,16 @@ vce_compile_slang(compile_vk_canvas_shaders
 # so copy the already-generated copy from an existing desktop build instead
 # of re-deriving it here.
 #
-# ANY desktop build tree will do, and it must: this used to name
-# build/windows/generated/ alone, so an Android build on a machine that had
-# only ever built for Linux failed with "not found" and told the developer to
-# do something they had already done. The output is identical everywhere — it
-# is derived from the shipped font outlines, not from the toolchain.
+# The generated header is COMMITTED in native/generated/ (the generator min_text_size lives in
+# test_VulkanFontEngine and needs FreeType; the output is identical everywhere because it is derived from the
+# shipped font outlines, not from the toolchain). Regenerate it with a desktop build when the faces change:
+# any desktop build tree of src_linux_MatrixPlayer holds a fresh copy and is accepted as a candidate too.
 set(MATRIX_LINUX_REPO ${CMAKE_CURRENT_SOURCE_DIR}/../src_linux_MatrixPlayer CACHE PATH
-    "src_linux_MatrixPlayer checkout whose build tree holds ui_min_text_size.gen.h")
+    "src_linux_MatrixPlayer checkout whose build tree holds a fresh ui_min_text_size.gen.h")
 set(UI_MIN_TEXT_SIZE_CANDIDATES
+    ${CMAKE_CURRENT_SOURCE_DIR}/native/generated/ui_min_text_size.gen.h
     ${MATRIX_LINUX_REPO}/build/linux/generated/ui_min_text_size.gen.h
-    ${MATRIX_LINUX_REPO}/build/linux_debug/generated/ui_min_text_size.gen.h
-    ${REPO_ROOT}/build/linux/generated/ui_min_text_size.gen.h)
+    ${MATRIX_LINUX_REPO}/build/linux_debug/generated/ui_min_text_size.gen.h)
 set(UI_MIN_TEXT_SIZE_SRC "")
 foreach(candidate ${UI_MIN_TEXT_SIZE_CANDIDATES})
     if(EXISTS ${candidate})
