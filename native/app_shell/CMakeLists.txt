@@ -22,6 +22,7 @@ if(NOT APP_SHELL_NATIVE_APP_GLUE_DIR)
 endif()
 add_library(app_shell_android STATIC
     activity_bridge.cc
+    activity_sys.cc
     android_host.cc
     app_paths_android.cc
     launch_intent.cc

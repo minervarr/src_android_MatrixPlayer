@@ -1,5 +1,7 @@
 #include "activity_bridge.hh"
 
+#include "activity_sys.hh"
+
 #include <jni.h>
 #include <mutex>
 #include <vector>
@@ -76,64 +78,6 @@ jstring to_jstring(JNIEnv* env, const std::string& utf8) {
                           (jsize)u16.size());
 }
 
-std::string call_string(const char* name) {
-    std::string out;
-    if (!g_app) return out;
-    JNIEnv* env = env_for(g_app);
-    if (!env) return out;
-    jobject act = g_app->activity->clazz;
-    jclass  cls = env->GetObjectClass(act);
-    jmethodID m = env->GetMethodID(cls, name, "()Ljava/lang/String;");
-    if (!m) {
-        check_exc(env, name);
-        env->DeleteLocalRef(cls);
-        return out;
-    }
-    jstring s = (jstring)env->CallObjectMethod(act, m);
-    if (!check_exc(env, name) && s) {
-        const jchar* u = env->GetStringChars(s, nullptr);   // NOT GetStringUTFChars
-        jsize len = env->GetStringLength(s);
-        out = utf16::to_utf8(reinterpret_cast<const uint16_t*>(u), (size_t)len);
-        env->ReleaseStringChars(s, u);
-    }
-    if (s) env->DeleteLocalRef(s);
-    env->DeleteLocalRef(cls);
-    return out;
-}
-
-float call_float(const char* name, float fallback) {
-    if (!g_app) return fallback;
-    JNIEnv* env = env_for(g_app);
-    if (!env) return fallback;
-    jobject act = g_app->activity->clazz;
-    jclass  cls = env->GetObjectClass(act);
-    jmethodID m = env->GetMethodID(cls, name, "()F");
-    if (!m) {
-        // A consumer whose Activity does not extend AppShellActivity gets here.
-        // Not an error: it means "this app never opted in", and the fallback is
-        // the answer for that.
-        check_exc(env, name);
-        env->DeleteLocalRef(cls);
-        return fallback;
-    }
-    jfloat v = env->CallFloatMethod(act, m);
-    bool bad = check_exc(env, name);
-    env->DeleteLocalRef(cls);
-    return bad ? fallback : (float)v;
-}
-
-bool call_with_string(const char* name, const std::string& arg) {
-    if (!g_app) return false;
-    JNIEnv* env = env_for(g_app);
-    if (!env) return false;
-    jstring js = to_jstring(env, arg);
-    jvalue v;
-    v.l = js;
-    bool ok = call_void(name, "(Ljava/lang/String;)V", &v);
-    env->DeleteLocalRef(js);
-    return ok;
-}
-
 } // namespace
 
 namespace activity {
@@ -163,10 +107,10 @@ void show_keyboard(const std::string& text, size_t cursorByte) {
 
 void hide_keyboard() { call_void("hideKeyboard", "()V", nullptr); }
 
-void set_clipboard(const std::string& utf8) { call_with_string("setClipboard", utf8); }
-std::string get_clipboard() { return call_string("getClipboard"); }
+void set_clipboard(const std::string& utf8) { if (g_app) activity_sys::set_clipboard(g_app, utf8); }
+std::string get_clipboard() { return g_app ? activity_sys::get_clipboard(g_app) : std::string(); }
 
-bool open_url(const std::string& url) { return call_with_string("openUrl", url); }
+bool open_url(const std::string& url) { return g_app && activity_sys::open_url(g_app, url); }
 
 void set_keep_screen_on(bool on) {
     jvalue v;
@@ -174,66 +118,18 @@ void set_keep_screen_on(bool on) {
     call_void("setKeepScreenOn", "(Z)V", &v);
 }
 
-std::string external_storage_root() { return call_string("externalStorageRoot"); }
+std::string external_storage_root() { return g_app ? activity_sys::external_storage_root(g_app) : std::string(); }
 
 std::string publish_image(const std::string& display_name,
                           const std::string& mime_type,
                           const std::string& relative_dir,
                           const uint8_t* data, size_t bytes) {
-    if (!g_app || !data || bytes == 0) return {};
-    JNIEnv* env = env_for(g_app);
-    if (!env) return {};
-
-    jbyteArray arr = env->NewByteArray((jsize)bytes);
-    if (!arr) {
-        // A failed allocation leaves a pending exception that would abort the
-        // next JNI call made anywhere, not just here.
-        env->ExceptionClear();
-        return {};
-    }
-    env->SetByteArrayRegion(arr, 0, (jsize)bytes,
-                            reinterpret_cast<const jbyte*>(data));
-
-    jstring jname = to_jstring(env, display_name);
-    jstring jmime = to_jstring(env, mime_type);
-    jstring jdir  = to_jstring(env, relative_dir);
-
-    std::string out;
-    jobject act = g_app->activity->clazz;
-    {
-        jclass cls = env->GetObjectClass(act);
-        jmethodID mid = env->GetMethodID(
-            cls, "publishImage",
-            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[B)"
-            "Ljava/lang/String;");
-        if (mid) {
-            jstring res = (jstring)env->CallObjectMethod(act, mid, jname, jmime,
-                                                         jdir, arr);
-            if (!check_exc(env, "publishImage") && res) {
-                // GetStringChars, NOT GetStringUTFChars -- the latter is
-                // modified UTF-8 and mangles anything outside the BMP.
-                const jchar* u = env->GetStringChars(res, nullptr);
-                jsize len = env->GetStringLength(res);
-                out = utf16::to_utf8(reinterpret_cast<const uint16_t*>(u),
-                                     (size_t)len);
-                env->ReleaseStringChars(res, u);
-            }
-            if (res) env->DeleteLocalRef(res);
-        } else {
-            env->ExceptionClear();
-        }
-        env->DeleteLocalRef(cls);
-    }
-
-    env->DeleteLocalRef(jdir);
-    env->DeleteLocalRef(jmime);
-    env->DeleteLocalRef(jname);
-    env->DeleteLocalRef(arr);
-    return out;
+    if (!g_app) return {};
+    return activity_sys::publish_image(g_app, display_name, mime_type, relative_dir, data, bytes);
 }
 
-float display_hdr_headroom() { return call_float("displayHdrHeadroom", 1.0f); }
-float display_dpi()            { return call_float("displayDpi", 0.0f); }
+float display_hdr_headroom() { return g_app ? activity_sys::display_hdr_headroom(g_app) : 1.0f; }
+float display_dpi()            { return g_app ? activity_sys::display_dpi(g_app) : 0.0f; }
 
 void request_orientation(int mode) {
     jvalue v;
