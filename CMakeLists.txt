@@ -1,14 +1,14 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(matrix_player_android)
 
-# The canvas and the font engine are bundled by src_MatrixPlayer (third_party/src_VkCanvasLbLaw, which nests
+# The canvas and the font engine are bundled by src_MatrixPlayer (third_party/src_VulkanCanvas, which nests
 # src_VulkanFontEngine): one copy of each. Override with -DVK_CANVAS_DIR=... -DFONT_ENGINE_DIR=...
 # Reached via app/build.gradle's externalNativeBuild.cmake.path. REPO_ROOT is the essential repository
 # (src_MatrixPlayer), the submodule of this repository: this repository holds only what is Android's
 # (Gradle project, Java, the native glue in native/), the shared code is in the submodule.
 set(REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/src_MatrixPlayer)
 set(MATRIX_SRC_ROOT ${REPO_ROOT})
-set(VK_CANVAS_DIR   "${REPO_ROOT}/third_party/src_VkCanvasLbLaw" CACHE PATH "src_VkCanvasLbLaw (bundled by src_MatrixPlayer)")
+set(VK_CANVAS_DIR   "${REPO_ROOT}/third_party/src_VulkanCanvas" CACHE PATH "src_VulkanCanvas (bundled by src_MatrixPlayer)")
 set(FONT_ENGINE_DIR "${VK_CANVAS_DIR}/src_VulkanFontEngine"      CACHE PATH "src_VulkanFontEngine (nested in the canvas)")
 
 set(NATIVE_APP_GLUE ${ANDROID_NDK}/sources/android/native_app_glue)
