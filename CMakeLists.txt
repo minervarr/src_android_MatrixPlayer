@@ -186,8 +186,8 @@ vce_compile_slang(compile_vk_canvas_shaders
 # so copy the already-generated copy from an existing desktop build instead
 # of re-deriving it here.
 #
-# The generated header is COMMITTED in native/generated/ (the generator min_text_size lives in
-# test_VulkanFontEngine and needs FreeType; the output is identical everywhere because it is derived from the
+# The generated header is COMMITTED in native/generated/ (the generator is the font engine's
+# tools/min_text_size; the output is identical everywhere because it is derived from the
 # shipped font outlines, not from the toolchain). Regenerate it with a desktop build when the faces change:
 # any desktop build tree of src_linux_MatrixPlayer holds a fresh copy and is accepted as a candidate too.
 set(MATRIX_LINUX_REPO ${CMAKE_CURRENT_SOURCE_DIR}/../src_linux_MatrixPlayer CACHE PATH
