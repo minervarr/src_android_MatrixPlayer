@@ -56,75 +56,6 @@ target_compile_options(sqlite3 PRIVATE -w)
 # poll, no Linux-desktop-specific assumptions) in the design doc's review.
 include(${REPO_ROOT}/cmake/MatrixCore.cmake)   # defines matrix_core, same file as the desktop build
 
-# ---------- libjpeg-turbo, cross-compiled for the NDK ----------
-#
-# This is what makes album art appear instead of a black square.
-#
-# img_decode_kit has two JPEG paths (img_decode.cc's decodeImageScaled): with
-# turbojpeg it reads the JPEG header, picks the smallest DCT scaling factor
-# that still covers the target, and decodes DIRECTLY at that size; without it,
-# stb_image decodes at FULL native resolution and then box-downsamples. Album
-# covers in a real library run to 4000x4000, so the fallback does up to ~64x
-# the pixel work and allocates ~64 MB of RGBA to produce a 459x459 thumbnail.
-# Measured on a moto g06 before this existed: 64-149 ms of decode per cover,
-# serialized, which is exactly how long the grid showed black tiles.
-#
-# It is also a QUALITY upgrade, not a trade: libjpeg's fancy (triangle) chroma
-# upsampling plus img_decode_kit's MKS2013 resample replace stb_image's
-# baseline decode plus a box filter. Android now decodes covers the same way
-# the desktop already did.
-#
-# ExternalProject_Add rather than add_subdirectory because libjpeg-turbo's own
-# CMakeLists.txt FATAL_ERRORs unless it is the top-level project — the same
-# reason, and the same workaround, as the desktop root CMakeLists.txt. The only
-# difference here is forwarding the NDK toolchain into the nested configure
-# instead of host compilers (see libjpeg-turbo's BUILDING.md, "Building
-# libjpeg-turbo for Android").
-#
-# MUST be defined BEFORE the add_subdirectory below. img_decode_kit's
-# CMakeLists.txt gates on `if(TARGET turbojpeg-static)` at the moment IT is
-# configured (transitively, via vk_canvas/core), and CMake evaluates that
-# immediately. Defining it later links the library into the .so and leaves the
-# stb_image path compiled in — the change would appear to work and do nothing.
-# The desktop build has already been bitten by exactly this; its own comment
-# records the stretched-JPEG bug it caused.
-include(ExternalProject)
-set(TURBOJPEG_INSTALL_DIR ${CMAKE_BINARY_DIR}/libjpeg-turbo-install)
-set(TURBOJPEG_BYPRODUCT ${TURBOJPEG_INSTALL_DIR}/lib/libturbojpeg.a)
-ExternalProject_Add(libjpeg_turbo_ext
-    SOURCE_DIR ${REPO_ROOT}/third_party/libjpeg-turbo
-    CMAKE_ARGS
-        -G${CMAKE_GENERATOR}
-        -DCMAKE_BUILD_TYPE=Release
-        # The NDK toolchain, forwarded verbatim from this configure. Every one
-        # of these is required: without the toolchain file the nested build
-        # would compile for the HOST, and the resulting .a would fail to link
-        # into an arm64 .so with an error that names neither Android nor JPEG.
-        -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
-        -DANDROID_ABI=${ANDROID_ABI}
-        -DANDROID_PLATFORM=${ANDROID_PLATFORM}
-        -DANDROID_NDK=${ANDROID_NDK}
-        -DCMAKE_ANDROID_ARCH_ABI=${ANDROID_ABI}
-        -DCMAKE_SYSTEM_NAME=Android
-        -DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
-        -DCMAKE_INSTALL_LIBDIR=lib
-        -DENABLE_SHARED=OFF
-        -DENABLE_STATIC=ON
-        -DWITH_TURBOJPEG=ON
-        -DWITH_TOOLS=OFF
-        -DWITH_TESTS=OFF
-        -DWITH_JAVA=OFF
-        -DCMAKE_INSTALL_PREFIX=${TURBOJPEG_INSTALL_DIR}
-    INSTALL_DIR ${TURBOJPEG_INSTALL_DIR}
-    BUILD_BYPRODUCTS ${TURBOJPEG_BYPRODUCT})
-
-add_library(turbojpeg-static STATIC IMPORTED GLOBAL)
-file(MAKE_DIRECTORY ${TURBOJPEG_INSTALL_DIR}/include)  # must exist at configure time
-set_target_properties(turbojpeg-static PROPERTIES
-    IMPORTED_LOCATION ${TURBOJPEG_BYPRODUCT}
-    INTERFACE_INCLUDE_DIRECTORIES ${TURBOJPEG_INSTALL_DIR}/include)
-add_dependencies(turbojpeg-static libjpeg_turbo_ext)
-
 # vk_canvas_core: Vulkan canvas/text engine, unmodified. Its own CMakeLists.txt
 # already has an if(ANDROID) branch linking vulkan/android/log directly (NDK
 # provides libvulkan), so PUBLIC linking the target alone is enough.
@@ -271,17 +202,6 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/native/app_shell ${CMAKE_BINARY_DIR
 #
 # The three Hosts, app_paths and ui_metrics/ui_orientation are all in app_shell
 # now and arrive by linking it, not by being listed here.
-#
-# libjpeg-turbo IS built here now — see the ExternalProject_Add above.
-#
-# It used to be absent "on purpose", on the grounds that its CMakeLists.txt
-# refuses add_subdirectory and that the stb_image fallback's only known cost
-# was aspect distortion on non-square decode boxes, which square grid artwork
-# never hits. Both halves of that were wrong in the same way: the refusal is
-# worked around by ExternalProject_Add (the desktop already did), and the cost
-# that actually mattered was never aspect ratio — it was SPEED. Without
-# turbojpeg there is no scaled decode, so every cover was decoded at full
-# native resolution before being downsampled.
 set(MATRIX_GUI_SRC ${REPO_ROOT}/gui/src)
 
 add_library(matrix_player_android SHARED
